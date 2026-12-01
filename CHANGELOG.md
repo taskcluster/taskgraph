@@ -1,5 +1,17 @@
 # Change Log
 
+## [25.1.0] - 2026-12-01
+
+### Added
+
+- support custom code review upstream artifacts (#1120)
+- make the artifact directory configurable (#1118)
+- support optimizations at the graph level (#1122)
+
+### Fixed
+
+- make All optimization strategy work for replacement again (#1121)
+
 ## [25.0.0] - 2026-11-18
 
 ### Changed
