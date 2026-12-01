@@ -494,10 +494,11 @@ def test_load_task_with_custom_image_registry(mocker, run_load_task, task):
 
 
 @nowin
-def test_load_task_with_develop(mocker, run_load_task, task):
+def test_load_task_with_develop(mocker, monkeypatch, git_repo, run_load_task, task):
+    monkeypatch.chdir(git_repo)
     repo_name = "foo"
     repo_path = "/workdir/vcs"
-    repo = get_repository(os.getcwd())
+    repo = get_repository(git_repo)
 
     # No REPOSITORIES env
     ret, _ = run_load_task(task, develop=True)

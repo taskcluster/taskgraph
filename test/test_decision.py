@@ -19,6 +19,11 @@ from taskgraph.util.yaml import load_yaml
 FAKE_GRAPH_CONFIG = {"product-dir": "browser", "taskgraph": {}}
 
 
+@pytest.fixture(autouse=True)
+def in_git_repo(git_repo, monkeypatch):
+    monkeypatch.chdir(git_repo)
+
+
 class TestDecision(unittest.TestCase):
     def test_write_artifact_json(self):
         data = [{"some": "data"}]
