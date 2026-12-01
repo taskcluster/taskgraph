@@ -2850,7 +2850,7 @@ wheels = [
 
 [[package]]
 name = "taskcluster-taskgraph"
-version = "25.0.0"
+version = "25.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "appdirs" },
