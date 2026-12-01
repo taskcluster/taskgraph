@@ -43,10 +43,10 @@
   resolved "https://registry.yarnpkg.com/@sindresorhus/is/-/is-8.1.0.tgz#00d7b9dc92664550fe933cdcfaa8665bc4111202"
   integrity sha512-2SX/1jW6CIMAiebvVv5ZInoCEuWQmMyBoJXXGC6Vjakjp/fpxP5eHs7/V6WKuPEIbuK06+VpjH+vjLQhr98rDQ==
 
-"@taskcluster/client@115.0.1":
-  version "115.0.1"
-  resolved "https://registry.yarnpkg.com/@taskcluster/client/-/client-115.0.1.tgz#857ff13fd1045827dd029b79c92d361fbfaf892b"
-  integrity sha512-/ViqlfD3WFL/R1ZNQ9zsjzifimsDlUtX6k2cSlbRdLtJu4i/LNZv/n++ZhnGmyswnEbqYru4iAmF/s+lzAuWpg==
+"@taskcluster/client@117.2.0":
+  version "117.2.0"
+  resolved "https://registry.yarnpkg.com/@taskcluster/client/-/client-117.2.0.tgz#548cce49cc69b496e857272c925d009ad20d1c5b"
+  integrity sha512-m+km+e3ZwdJ90IFEun4juHeDKrGHjgxX/otEbKmgXYQhlvsGGA1NvhAXROWGmaJknHf8LChCvqzGd7hZOpvrAA==
   dependencies:
     debug "^4.1.1"
     got "^16.0.0"
