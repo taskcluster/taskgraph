@@ -1767,18 +1767,28 @@ def test_schedule_max_run_time_abort_without_env(monkeypatch, run_task_mod):
     assert run_task_mod.schedule_max_run_time_abort() is None
 
 
-@nowin
+posix_or_windows = pytest.mark.parametrize(
+    "is_posix", (pytest.param(True, marks=nowin), False)
+)
+
+
+@posix_or_windows
 @pytest.mark.parametrize("value", ("", "soon", "0", "-5"))
 def test_schedule_max_run_time_abort_invalid_value(
-    monkeypatch, run_task_mod, capsys, value
+    mocker, monkeypatch, run_task_mod, capsys, is_posix, value
 ):
-    monkeypatch.setenv("TASKCLUSTER_MAX_RUN_TIME", value)
+    monkeypatch.setattr(run_task_mod, "IS_POSIX", is_posix)
+    env = mocker.patch.dict(
+        run_task_mod.os.environ, {"TASKCLUSTER_MAX_RUN_TIME": value}
+    )
+    env.pop("RUN_TASK_ABORT_TIME", None)
     assert run_task_mod.schedule_max_run_time_abort() is None
+    assert "RUN_TASK_ABORT_TIME" not in env
     out = capsys.readouterr().out
     assert ("ignoring invalid TASKCLUSTER_MAX_RUN_TIME" in out) == bool(value)
 
 
-@nowin
+@posix_or_windows
 @pytest.mark.parametrize(
     "max_run_time,margin",
     (
@@ -1791,19 +1801,29 @@ def test_schedule_max_run_time_abort_invalid_value(
     ),
 )
 def test_schedule_max_run_time_abort_margin(
-    monkeypatch, run_task_mod, sigterm_handler, max_run_time, margin
+    mocker, monkeypatch, run_task_mod, sigterm_handler, is_posix, max_run_time, margin
 ):
-    monkeypatch.setenv("TASKCLUSTER_MAX_RUN_TIME", str(max_run_time))
+    monkeypatch.setattr(run_task_mod, "IS_POSIX", is_posix)
+    env = mocker.patch.dict(
+        run_task_mod.os.environ, {"TASKCLUSTER_MAX_RUN_TIME": str(max_run_time)}
+    )
+    env.pop("RUN_TASK_ABORT_TIME", None)
     timer = run_task_mod.schedule_max_run_time_abort()
     if margin is None:
         assert timer is None
         assert signal.getsignal(signal.SIGTERM) is sigterm_handler
+        assert "RUN_TASK_ABORT_TIME" not in env
         return
     try:
         assert timer.interval == max_run_time - margin
         assert timer.daemon
         assert timer.args == (max_run_time, margin)
-        assert signal.getsignal(signal.SIGTERM) is run_task_mod.ignore_sigterm
+        if is_posix:
+            assert signal.getsignal(signal.SIGTERM) is run_task_mod.ignore_sigterm
+            assert "RUN_TASK_ABORT_TIME" not in env
+        else:
+            assert signal.getsignal(signal.SIGTERM) is sigterm_handler
+            assert "RUN_TASK_ABORT_TIME" in env
     finally:
         timer.cancel()
 
@@ -1836,6 +1856,39 @@ def test_abort_task_processes_signals_process_group(
     killpg.assert_called_once_with(1234, signal.SIGTERM)
     assert abort_flag.is_set()
     assert "maxRunTime of 600s" in capsys.readouterr().out
+
+
+def test_schedule_max_run_time_abort_windows(
+    mocker, monkeypatch, run_task_mod, sigterm_handler
+):
+    monkeypatch.setattr(run_task_mod, "IS_POSIX", False)
+    env = mocker.patch.dict(
+        run_task_mod.os.environ, {"TASKCLUSTER_MAX_RUN_TIME": "600"}
+    )
+    env.pop("RUN_TASK_ABORT_TIME", None)
+    before = time.time()
+    timer = run_task_mod.schedule_max_run_time_abort()
+    try:
+        assert timer.interval == 570
+        assert timer.args == (600, 30)
+        assert signal.getsignal(signal.SIGTERM) is sigterm_handler
+        abort_time = float(env["RUN_TASK_ABORT_TIME"])
+        assert before + 569 <= abort_time <= time.time() + 571
+    finally:
+        timer.cancel()
+
+
+def test_abort_task_processes_windows(
+    mocker, monkeypatch, run_task_mod, abort_flag, capsys
+):
+    monkeypatch.setattr(run_task_mod, "IS_POSIX", False)
+    killpg = mocker.patch.object(run_task_mod.os, "killpg", create=True)
+
+    run_task_mod.abort_task_processes(600, 30)
+
+    killpg.assert_not_called()
+    assert abort_flag.is_set()
+    assert "expected to stop 30s early" in capsys.readouterr().out
 
 
 @nowin
@@ -1892,6 +1945,44 @@ def test_run_command_not_started_after_abort(
     assert returncode == 1
     assert not marker.exists()
     assert "not executing" in capsys.readouterr().out
+
+
+def test_run_command_keeps_exit_code_after_abort_windows(
+    monkeypatch, mock_stdin, run_task_mod, abort_flag, capsys
+):
+    monkeypatch.setattr(run_task_mod, "IS_POSIX", False)
+    timer = threading.Timer(0.5, run_task_mod.abort_task_processes, (20, 1))
+    timer.start()
+    try:
+        returncode = run_task_mod.run_command(
+            b"task", [sys.executable, "-c", "import time; time.sleep(2)"]
+        )
+    finally:
+        timer.cancel()
+
+    assert returncode == 0
+    assert abort_flag.is_set()
+    out = capsys.readouterr().out
+    assert "expected to stop 1s early" in out
+    assert "exiting with code 1" not in out
+
+
+def test_run_command_passes_abort_time(
+    mocker, mock_stdin, run_task_mod, abort_flag, capsys
+):
+    mocker.patch.dict(run_task_mod.os.environ, {"RUN_TASK_ABORT_TIME": "1234.500"})
+
+    returncode = run_task_mod.run_command(
+        b"task",
+        [
+            sys.executable,
+            "-c",
+            "import os; print('abort at', os.environ['RUN_TASK_ABORT_TIME'])",
+        ],
+    )
+
+    assert returncode == 0
+    assert "abort at 1234.500" in capsys.readouterr().out
 
 
 def test_retry_required_command_not_retried_after_abort(
