@@ -57,7 +57,6 @@ dev = [
 
 [project.optional-dependencies]
 load-image = ["zstandard>=0.23.0"]
-orjson = ["orjson>=3"]
 
 [project.scripts]
 taskgraph = "taskgraph.main:main"
