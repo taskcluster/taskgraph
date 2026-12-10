@@ -7,16 +7,6 @@ import pytest
 from taskgraph.util.json import dump, dumps, load, loads
 
 
-@pytest.fixture(autouse=True, params=["json", "orjson"])
-def with_module(request, mocker):
-    module = request.param
-    if module == "orjson":
-        pytest.importorskip("orjson")
-
-    if module == "json":
-        mocker.patch("taskgraph.util.json.orjson", None)
-
-
 @pytest.mark.parametrize(
     "input_data, expected",
     [

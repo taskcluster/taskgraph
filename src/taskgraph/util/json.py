@@ -3,42 +3,32 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 """
-This module is a compatibility shim between stdlib json and orjson.
-It uses orjson if available, and falls back to stdlib json.
-
-It only supports features and parameters that both modules support,
-and attempts to produce identical output regardless of which module
-is used.
+Fast JSON helpers backed by msgspec.
 
 The interface is a subset of what's supported by stdlib json.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
+
+import msgspec
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRead, SupportsWrite
 
-try:
-    import orjson
-except ImportError:
-    orjson = None
-
 
 def loads(s: str | bytes | bytearray) -> Any:
-    if orjson:
-        return orjson.loads(s)
-
-    return json.loads(s)
+    try:
+        return msgspec.json.decode(s)
+    except msgspec.DecodeError as e:
+        # Preserve stdlib semantics where decode errors are a ValueError.
+        raise ValueError(str(e)) from e
 
 
 def load(fh: SupportsRead[str | bytes]) -> Any:
-    if orjson:
-        return loads(fh.read())
-    return json.load(fh)
+    return loads(fh.read())
 
 
 def dumps(
@@ -50,24 +40,12 @@ def dumps(
     if indent and indent != 2:
         raise ValueError("An indent other than 2 is not supported!")
 
-    if orjson:
-        option = 0
-        if indent:
-            option |= orjson.OPT_INDENT_2
-
-        if sort_keys:
-            option |= orjson.OPT_SORT_KEYS
-
-        return orjson.dumps(obj, default=default, option=option).decode("utf-8")
-
-    separators = (",", ": ") if indent else (",", ":")
-    return json.dumps(
-        obj,
-        default=default,
-        indent=indent,
-        sort_keys=sort_keys,
-        separators=separators,
+    data = msgspec.json.encode(
+        obj, enc_hook=default, order="sorted" if sort_keys else None
     )
+    if indent:
+        data = msgspec.json.format(data, indent=2)
+    return data.decode("utf-8")
 
 
 def dump(obj: Any, fh: SupportsWrite[str], **kwargs) -> None:
