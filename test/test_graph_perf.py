@@ -12,6 +12,7 @@ from taskgraph.graph import Graph
 from taskgraph.task import Task
 from taskgraph.taskgraph import TaskGraph
 from taskgraph.transforms.base import TransformSequence
+from taskgraph.util import json
 from taskgraph.util.parameterization import (
     resolve_task_references,
     resolve_timestamps,
@@ -245,6 +246,70 @@ def test_resolve_timestamps():
     now = current_json_time(datetime_format=True)
     for task_def in TASK_DEFS:
         resolve_timestamps(now, task_def)
+
+
+# ---------------------------------------------------------------------------
+# Benchmarks – JSON serialization
+# ---------------------------------------------------------------------------
+
+
+def _make_realistic_task(i):
+    """A serialized task resembling what a real decision task generates."""
+    deps = {f"fetch-{j}": f"task-{(i + j) % N}" for j in range(3)}
+    if i:
+        deps["build"] = f"task-{i - 1}"
+    return Task(
+        kind="test",
+        label=f"task-{i}",
+        description=f"Run test suite {i} against the build",
+        attributes={
+            "build_platform": "linux64",
+            "build_type": "opt",
+            "run_on_projects": ["trunk", "try"],
+            "test_suite": f"suite-{i % 50}",
+            "unittest_variant": None,
+            "retrigger": True,
+        },
+        dependencies=deps,
+        soft_dependencies=[f"task-{(i + 7) % N}"],
+        optimization={"skip-unless-changed": [f"src/component-{i % 20}/**"]},
+        task={
+            "provisionerId": "proj-taskgraph",
+            "workerType": "b-linux",
+            "schedulerId": "taskgraph-level-3",
+            "taskGroupId": {"task-reference": "<decision>"},
+            "dependencies": [{"task-reference": f"<{name}>"} for name in deps],
+            "requires": "all-completed",
+            "priority": "low",
+            "retries": 5,
+            "tags": {"kind": "test", "label": f"task-{i}", "os": "linux"},
+            "extra": {"index": {"rank": 0}, "parent": {"task-reference": "<decision>"}},
+            "scopes": [
+                "secrets:get:project/taskgraph/level-3/ci",
+                "queue:get-artifact:project/taskgraph/*",
+                f"queue:route:index.project.taskgraph.v2.task-{i}",
+            ],
+            **_make_task_def(i),
+        },
+    ).to_json()
+
+
+N_JSON = 5000
+
+# Pre-build the payload so only JSON encoding/decoding is measured
+TASKGRAPH_JSON = {f"task-{i}": _make_realistic_task(i) for i in range(N_JSON)}
+
+
+@pytest.mark.benchmark
+@pytest.mark.parametrize("pretty", [False, True], ids=["compact", "pretty"])
+def test_json_roundtrip(pretty):
+    if pretty:
+        # Matches how decision artifacts are written
+        s = json.dumps(TASKGRAPH_JSON, sort_keys=True, indent=2)
+    else:
+        s = json.dumps(TASKGRAPH_JSON)
+    result = json.loads(s)
+    assert len(result) == N_JSON
 
 
 # ---------------------------------------------------------------------------
