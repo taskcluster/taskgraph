@@ -871,6 +871,17 @@ def _git_lines(repo_path: str, *args: str) -> List[str]:
     ).splitlines()
 
 
+def _git_ref_exists(repo_path: str, ref: str) -> bool:
+    return (
+        subprocess.run(
+            ["git", "show-ref", "--verify", "--quiet", ref],
+            cwd=repo_path,
+            env=os.environ,
+        ).returncode
+        == 0
+    )
+
+
 _PATTERN_METACHARS_RE = re.compile(r"([*?\[\\])")
 
 
@@ -1201,7 +1212,14 @@ def git_checkout(
             "-f",
         ]
 
-        if head_ref:
+        # Check out tags on a detached HEAD. A local branch named after the tag
+        # would shadow it, making the name ambiguous for later tasks that reuse
+        # this checkout from a cache.
+        if tags and _git_ref_exists(
+            destination_path, f"refs/tags/{shortref(head_ref)}"
+        ):
+            args.append("--detach")
+        elif head_ref:
             args.extend(["-B", shortref(head_ref)])
 
         args.append(rev)
