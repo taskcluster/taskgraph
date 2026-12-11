@@ -1,5 +1,15 @@
 # Change Log
 
+## [25.1.1] - 2026-12-11
+
+### Fixed
+
+- replace `orjson` with `msgspec` in `taskgraph.util.json`
+
+### Removed
+
+- the `orjson` extra
+
 ## [25.1.0] - 2026-12-01
 
 ### Added
