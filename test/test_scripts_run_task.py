@@ -528,6 +528,42 @@ def test_git_checkout_with_commit(
     assert current_rev == head_rev
 
 
+def test_git_checkout_tag_reused_checkout(
+    mock_stdin,
+    run_task_mod,
+    mock_git_repo,
+    tmp_path,
+):
+    # Tag pushes pass the tag name as both head_ref and head_rev. The tag must
+    # be checked out detached, so a second task reusing the cached checkout
+    # doesn't find a branch shadowing it.
+    tagged = mock_git_repo["branch"][0]
+    subprocess.check_call(
+        ["git", "tag", "-f", "v1.0", tagged], cwd=mock_git_repo["path"]
+    )
+    destination = tmp_path / "destination"
+
+    for _ in range(2):
+        run_task_mod.git_checkout(
+            destination_path=str(destination),
+            head_repo=mock_git_repo["path"],
+            base_repo=mock_git_repo["path"],
+            base_rev=None,
+            head_ref="v1.0",
+            head_rev="v1.0",
+            ssh_key_file=None,
+            ssh_known_hosts_file=None,
+        )
+        assert git_current_rev(destination) == tagged
+        head = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=destination,
+            universal_newlines=True,
+        ).strip()
+        assert head == "HEAD"
+        assert not run_task_mod._git_ref_exists(str(destination), "refs/heads/v1.0")
+
+
 def test_git_checkout_shallow(
     mock_stdin,
     run_task_mod,
