@@ -14,6 +14,7 @@ current time to improve log usefulness.
 """
 
 import argparse
+import base64
 import contextlib
 import datetime
 import errno
@@ -1032,6 +1033,32 @@ def shortref(ref: str) -> str:
     return ref
 
 
+def _github_auth_env(repo_url):
+    """Return environment variables that make git authenticate its HTTPS
+    requests to github.com with the token minted for ``repo_url`` from
+    RUN_TASK_SECRETS, or {} when the task has none.
+    """
+    github_repo = (repo_url or "").startswith("https://github.com/") and (
+        _github_owner_repo(repo_url)
+    )
+    if not github_repo:
+        return {}
+    owner, repo = github_repo
+    token = GITHUB_TOKENS.get((owner.lower(), repo.lower()))
+    if not token:
+        return {}
+    # git takes the header from its environment, so the token stays out of the
+    # process list, the log and the cached checkout's .git/config. binding the
+    # header to github.com keeps the token from being sent to any other host.
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    credential = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": "http.https://github.com/.extraheader",
+        f"GIT_CONFIG_VALUE_{count}": f"Authorization: Basic {credential}",
+    }
+
+
 def git_checkout(
     destination_path: str,
     head_repo: str,
@@ -1072,6 +1099,13 @@ def git_checkout(
     elif ssh_key_file or ssh_known_hosts_file:
         raise RuntimeError(
             "Must specify both ssh_key_file and ssh_known_hosts_file, if either are specified",
+        )
+
+    auth_env = _github_auth_env(base_repo or head_repo) or _github_auth_env(head_repo)
+    if auth_env:
+        env.update(auth_env)
+        print_line(
+            b"vcs", b"authenticating github.com requests with the task's GitHub token\n"
         )
 
     has_repo = os.path.exists(destination_path)
@@ -1474,6 +1508,7 @@ def _default_branch(repo_url):
     try:
         output = subprocess.check_output(
             ["git", "ls-remote", "--symref", repo_url, "HEAD"],
+            env={**os.environ, **_github_auth_env(repo_url)},
             universal_newlines=True,
             timeout=60,
         )
