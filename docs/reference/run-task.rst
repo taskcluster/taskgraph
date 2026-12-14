@@ -53,8 +53,9 @@ Asks Taskcluster's auth service for an installation token of the GitHub App
    The environment variable to export the token in. Defaults to
    ``GITHUB_TOKEN``.
 
-``run-task`` also keeps the token for its own GitHub requests. The task needs
-the ``taskclusterProxy`` feature and an
+``run-task`` also keeps the token for its own GitHub requests, and clones and
+fetches github.com repositories over HTTPS with it, so a task can check out a
+private repository. The task needs the ``taskclusterProxy`` feature and an
 ``auth:github-repo-token:<app>/<owner>/<repo>:<permission>:<level>`` scope for
 each permission. If a request fails, for example because a pull request from a
 fork lacks the scope, ``run-task`` logs a warning and carries on without the
