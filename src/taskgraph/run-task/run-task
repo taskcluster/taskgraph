@@ -14,6 +14,7 @@ current time to improve log usefulness.
 """
 
 import argparse
+import base64
 import contextlib
 import datetime
 import errno
@@ -1074,6 +1075,13 @@ def git_checkout(
             "Must specify both ssh_key_file and ssh_known_hosts_file, if either are specified",
         )
 
+    auth_env = _github_auth_env(base_repo or head_repo) or _github_auth_env(head_repo)
+    if auth_env:
+        env.update(auth_env)
+        print_line(
+            b"vcs", b"authenticating github.com requests with the task's GitHub token\n"
+        )
+
     has_repo = os.path.exists(destination_path)
 
     # Bypass Git's "safe directory" feature as the destination could be
@@ -1277,6 +1285,39 @@ def _github_owner_repo(url):
 GITHUB_TOKENS: Dict[tuple, str] = {}
 
 
+def github_token(owner, repo):
+    """Return the task's token for a GitHub repository, or None.
+
+    Prefers a token minted for the repository from RUN_TASK_SECRETS, wherever
+    it was exported to, over one the task provides in GITHUB_TOKEN.
+    """
+    return GITHUB_TOKENS.get((owner.lower(), repo.lower())) or os.environ.get(
+        "GITHUB_TOKEN"
+    )
+
+
+def _github_auth_env(repo_url):
+    """Return environment variables that make git authenticate its HTTPS
+    requests to github.com with the task's token for ``repo_url``, or {}.
+    """
+    github_repo = (repo_url or "").startswith("https://github.com/") and (
+        _github_owner_repo(repo_url)
+    )
+    token = github_repo and github_token(*github_repo)
+    if not token:
+        return {}
+    # git takes the header from its environment, so the token stays out of the
+    # process list, the log and the cached checkout's .git/config. binding the
+    # header to github.com keeps the token from being sent to any other host.
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    credential = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": "http.https://github.com/.extraheader",
+        f"GIT_CONFIG_VALUE_{count}": f"Authorization: Basic {credential}",
+    }
+
+
 def fetch_github_token(app, owner, repo, permissions):
     """Request a GitHub installation token through the task proxy."""
     request = urllib.request.Request(
@@ -1441,11 +1482,7 @@ def github_compare(owner, repo, base, head):
     request = urllib.request.Request(
         f"https://api.github.com/repos/{owner}/{repo}/compare/{base}...{head}?per_page=1"
     )
-    # Prefer a token minted for this repository from RUN_TASK_SECRETS, wherever
-    # it was exported to, then one the task provides.
-    token = GITHUB_TOKENS.get((owner.lower(), repo.lower())) or os.environ.get(
-        "GITHUB_TOKEN"
-    )
+    token = github_token(owner, repo)
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     try:
@@ -1474,6 +1511,7 @@ def _default_branch(repo_url):
     try:
         output = subprocess.check_output(
             ["git", "ls-remote", "--symref", repo_url, "HEAD"],
+            env={**os.environ, **_github_auth_env(repo_url)},
             universal_newlines=True,
             timeout=60,
         )
