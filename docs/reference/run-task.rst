@@ -87,6 +87,26 @@ the ``taskclusterProxy`` feature and a ``secrets:get:<name>`` scope. Unlike
 ``github-repo-token``, a failure to fetch the secret, or a missing ``key``,
 fails the task.
 
+.. _run-task-max-run-time:
+
+Tasks about to exceed their maxRunTime
+--------------------------------------
+
+A worker kills a task that exceeds its ``maxRunTime``, which leaves the task's
+processes no time to flush their logs. For tasks that set
+``TASKCLUSTER_MAX_RUN_TIME``, as the :mod:`~taskgraph.transforms.task`
+transforms do, ``run-task`` warns the task's processes 5% of ``maxRunTime``
+before that, and at most 60 seconds before.
+
+On POSIX systems, ``run-task`` sends ``SIGTERM`` to the task's processes. It
+then exits with code 1 once its command has exited, and doesn't start any
+further command.
+
+Windows has no ``SIGTERM``. There, ``run-task`` sets ``RUN_TASK_ABORT_TIME`` in
+the environment of the task's processes, to the Unix time, in seconds, at which
+they should stop by themselves. A command that is still running at that time
+keeps its exit code, and ``run-task`` doesn't start any further command.
+
 .. _run-task-base-revisions:
 
 GitHub base revisions

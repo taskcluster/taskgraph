@@ -183,10 +183,11 @@ def reap_zombies(main_subprocess):
 # Shortly before a task exceeds its maxRunTime, run-task sends SIGTERM to the
 # task's processes, so that they can shut down and flush their logs before the
 # worker kills them. The SIGTERM is sent 5% of maxRunTime early, and at most
-# this many seconds early.
+# this many seconds early. On Windows, which has no SIGTERM, run-task instead
+# tells the task's processes when to stop, in RUN_TASK_ABORT_TIME.
 MAX_RUN_TIME_ABORT_MARGIN = 60
 
-# Set once run-task has sent SIGTERM to the task's processes.
+# Set once run-task has aborted the task's processes.
 max_run_time_abort = threading.Event()
 
 
@@ -209,8 +210,19 @@ def abort_task_processes(max_run_time, margin):
     the task's processes: generic-worker starts run-task in a new process
     group, and in docker it is PID 1. The worker later kills that group as a
     whole. run-task ignores the signal itself, see ignore_sigterm().
+
+    On Windows, where there is no such signal, the task's processes stop by
+    themselves at the time given in RUN_TASK_ABORT_TIME, see
+    schedule_max_run_time_abort(), and this only records the abort.
     """
     max_run_time_abort.set()
+    if not IS_POSIX:
+        print_line(
+            b"task",
+            b"run-task: the task is about to exceed its maxRunTime of %ds, its "
+            b"processes are expected to stop %ds early\n" % (max_run_time, margin),
+        )
+        return
     print_line(
         b"task",
         b"run-task: the task is about to exceed its maxRunTime of %ds, sending "
@@ -234,11 +246,12 @@ def schedule_max_run_time_abort():
     as run-task starts, which is also when the worker starts counting. It must
     be called from the main thread, where the SIGTERM handler is installed.
 
-    Nothing is scheduled on Windows, where the worker kills the task's
-    processes.
+    On Windows, where run-task cannot send SIGTERM to the task's processes,
+    it instead sets RUN_TASK_ABORT_TIME in their environment, to the Unix time
+    at which it would have, so that test harnesses can stop by themselves.
     """
     value = os.environ.get("TASKCLUSTER_MAX_RUN_TIME")
-    if not value or not IS_POSIX:
+    if not value:
         return None
     try:
         max_run_time = int(value)
@@ -253,7 +266,12 @@ def schedule_max_run_time_abort():
     margin = min(MAX_RUN_TIME_ABORT_MARGIN, max_run_time // 20)
     if margin < 1:
         return None
-    signal.signal(signal.SIGTERM, ignore_sigterm)
+    if IS_POSIX:
+        signal.signal(signal.SIGTERM, ignore_sigterm)
+    else:
+        os.environ["RUN_TASK_ABORT_TIME"] = "%.3f" % (
+            time.time() + max_run_time - margin
+        )
     timer = threading.Timer(
         max_run_time - margin, abort_task_processes, (max_run_time, margin)
     )
@@ -388,7 +406,9 @@ def run_command(prefix, args, *, extra_env=None, cwd=None, stdin_data=None):
 
     Returns the process exit code, or 1 once the task has been aborted for
     exceeding its maxRunTime, see abort_task_processes(). A process that
-    hasn't started by then isn't started at all.
+    hasn't started by then isn't started at all. On Windows, where the abort
+    doesn't stop anything, a process that is already running keeps its exit
+    code.
     """
     if max_run_time_abort.is_set():
         print_line(
@@ -456,7 +476,7 @@ def run_command(prefix, args, *, extra_env=None, cwd=None, stdin_data=None):
     if reaper_thread:
         reaper_thread.join()
     returncode = p.wait()
-    if max_run_time_abort.is_set():
+    if max_run_time_abort.is_set() and IS_POSIX:
         print_line(
             prefix,
             b"run-task: the task was aborted for exceeding its maxRunTime, "
