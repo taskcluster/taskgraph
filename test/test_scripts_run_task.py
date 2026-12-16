@@ -1951,16 +1951,20 @@ def test_run_command_keeps_exit_code_after_abort_windows(
     monkeypatch, mock_stdin, run_task_mod, abort_flag, capsys
 ):
     monkeypatch.setattr(run_task_mod, "IS_POSIX", False)
-    timer = threading.Timer(0.5, run_task_mod.abort_task_processes, (20, 1))
-    timer.start()
-    try:
-        returncode = run_task_mod.run_command(
-            b"task", [sys.executable, "-c", "import time; time.sleep(2)"]
-        )
-    finally:
-        timer.cancel()
+    print_line = run_task_mod.print_line
 
-    assert returncode == 0
+    def abort_once_started(prefix, data):
+        print_line(prefix, data)
+        if data.startswith(b"executing"):
+            run_task_mod.abort_task_processes(20, 1)
+
+    monkeypatch.setattr(run_task_mod, "print_line", abort_once_started)
+
+    returncode = run_task_mod.run_command(
+        b"task", [sys.executable, "-c", "import sys; sys.exit(3)"]
+    )
+
+    assert returncode == 3
     assert abort_flag.is_set()
     out = capsys.readouterr().out
     assert "expected to stop 1s early" in out
