@@ -475,3 +475,44 @@ def test_transforms(
     param_id = request.node.callspec.id
     assert_func = globals()[f"assert_{param_id}"]
     assert_func(deps, result)
+
+
+def test_transforms_mixed_with_and_without_from_deps(
+    make_transform_config, run_transform
+):
+    deps = {
+        "a": make_task("a", kind="foo"),
+        "b": make_task("bar-b", kind="bar"),
+    }
+    config = make_transform_config({"kind-dependencies": ["foo", "bar"]}, deps)
+    tasks = [
+        {
+            "name": "with-from-deps",
+            "description": "description",
+            "from-deps": {"kinds": ["foo"]},
+        },
+        {
+            "name": "without-from-deps",
+            "description": "description",
+            "dependencies": {"bar": "bar-b"},
+        },
+    ]
+
+    result = run_transform(from_deps.transforms, tasks, config)
+
+    assert result == [
+        {
+            "name": "a",
+            "description": "description",
+            "dependencies": {"foo": "a"},
+            "attributes": {
+                "primary-kind-dependency": "foo",
+                "primary-dependency-label": "a",
+            },
+        },
+        {
+            "name": "without-from-deps",
+            "description": "description",
+            "dependencies": {"bar": "bar-b"},
+        },
+    ]

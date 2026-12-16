@@ -17,6 +17,10 @@ Schema
 All tasks must conform to the :py:data:`from_deps schema
 <taskgraph.transforms.from_deps.FROM_DEPS_SCHEMA>`.
 
+The ``from-deps`` key is optional. Tasks that don't define it are passed
+through unchanged, so a kind may contain both tasks created from its
+dependencies and regular tasks.
+
 Usage
 -----
 
