@@ -57,6 +57,7 @@ FROM_DEPS_SCHEMA = Schema.from_dict(
                 # `fetches` entry.
                 "fetches": dict[str, list[FetchesEntrySchema]] | None,
             },
+            optional=True,
         ),
     },
     name="FromDepsSchema",
@@ -70,8 +71,13 @@ transforms.add_validate(FROM_DEPS_SCHEMA)
 @transforms.add
 def from_deps(config, tasks):
     for task in tasks:
+        from_deps = task.pop("from-deps", None)
+        # Tasks without `from-deps` are passed through unchanged.
+        if from_deps is None:
+            yield task
+            continue
+
         # Setup and error handling.
-        from_deps = task.pop("from-deps")
         kind_deps = config.config.get("kind-dependencies", [])
         kinds = from_deps.get("kinds", kind_deps)
 
