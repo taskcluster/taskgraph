@@ -248,25 +248,21 @@ def get_decision_parameters(graph_config, options):
         decision_params(graph_config, parameters)
 
     if options.get("allow_parameter_override"):
-        apply_parameter_overrides(
-            parameters,
-            repo,
-            config_file=options.get("try_task_config_file"),
-            load_config=set_try_config,
+        task_config_file = os.path.abspath(
+            options.get("try_task_config_file") or "try_task_config.json"
         )
+        if os.path.isfile(task_config_file):
+            set_try_config(parameters, task_config_file)
+        else:
+            apply_parameter_note(parameters, repo)
 
     result = Parameters(**parameters)
     result.check()
     return result
 
 
-def apply_parameter_overrides(parameters, repo, *, config_file=None, load_config):
-    """Apply overrides from a config file or Git note and return whether one was applied."""
-    config_file = os.path.abspath(config_file or "try_task_config.json")
-    if os.path.isfile(config_file):
-        load_config(parameters, config_file)
-        return True
-
+def apply_parameter_note(parameters, repo):
+    """Apply overrides from a Git note and return whether a note was applied."""
     note_ref = "refs/notes/decision-parameters"
     note = repo.get_note(note_ref, parameters["head_repository"])
     if not note:
