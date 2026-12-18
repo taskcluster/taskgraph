@@ -220,3 +220,51 @@ def test_decision_parameters_note_invalid_json(mock_files_changed, mock_get_note
         Exception, match="Failed to parse refs/notes/decision-parameters as JSON"
     ):
         decision.get_decision_parameters(FAKE_GRAPH_CONFIG, options)
+
+
+@pytest.mark.parametrize(
+    ("config_file", "expected_build_number"), ((None, 2), ("custom.json", 3))
+)
+def test_decision_parameters_prefers_config_file(
+    tmp_path, monkeypatch, config_file, expected_build_number
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "try_task_config.json").write_text(
+        '{"version": 2, "parameters": {"build_number": 2}}'
+    )
+    (tmp_path / "custom.json").write_text(
+        '{"version": 2, "parameters": {"build_number": 3}}'
+    )
+    options = {
+        **_BASE_OPTIONS,
+        "allow_parameter_override": True,
+        "try_task_config_file": config_file,
+    }
+    repo = unittest.mock.Mock(spec=GitRepository)
+    repo.get_commit_message.return_value = ""
+    repo.get_changed_files.return_value = []
+    with unittest.mock.patch.object(decision, "get_repository", return_value=repo):
+        params = decision.get_decision_parameters(FAKE_GRAPH_CONFIG, options)
+
+    assert params["build_number"] == expected_build_number
+    repo.get_note.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("note", "expected_build_number"), ((None, 1), ('{"build_number": 99}', 99))
+)
+def test_apply_parameter_note(note, expected_build_number):
+    parameters = {
+        "head_repository": _BASE_OPTIONS["head_repository"],
+        "build_number": 1,
+    }
+    repo = unittest.mock.Mock()
+    repo.get_note.return_value = note
+
+    applied = decision.apply_parameter_note(parameters, repo)
+
+    assert applied is (note is not None)
+    assert parameters["build_number"] == expected_build_number
+    repo.get_note.assert_called_once_with(
+        "refs/notes/decision-parameters", _BASE_OPTIONS["head_repository"]
+    )

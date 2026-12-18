@@ -247,31 +247,37 @@ def get_decision_parameters(graph_config, options):
         assert callable(decision_params)
         decision_params(graph_config, parameters)
 
-    # load extra parameters from file or vcs note if able
     if options.get("allow_parameter_override"):
-        note_ref = "refs/notes/decision-parameters"
-        if options.get("try_task_config_file"):
-            task_config_file = os.path.abspath(options.get("try_task_config_file"))
-        else:
-            # if try_task_config.json is present, load it
-            task_config_file = os.path.join(os.getcwd(), "try_task_config.json")
-
+        task_config_file = os.path.abspath(
+            options.get("try_task_config_file") or "try_task_config.json"
+        )
         if os.path.isfile(task_config_file):
             set_try_config(parameters, task_config_file)
-
-        elif note_params := repo.get_note(note_ref, parameters["head_repository"]):
-            try:
-                note_params = json.loads(note_params)
-                logger.info(
-                    f"Overriding parameters from {note_ref}:\n{json.dumps(note_params, indent=2)}"
-                )
-                parameters.update(note_params)
-            except ValueError as e:
-                raise Exception(f"Failed to parse {note_ref} as JSON: {e}") from e
+        else:
+            apply_parameter_note(parameters, repo)
 
     result = Parameters(**parameters)
     result.check()
     return result
+
+
+def apply_parameter_note(parameters, repo):
+    """Apply overrides from a Git note and return whether a note was applied."""
+    note_ref = "refs/notes/decision-parameters"
+    note = repo.get_note(note_ref, parameters["head_repository"])
+    if not note:
+        return False
+
+    try:
+        note_params = json.loads(note)
+        logger.info(
+            f"Overriding parameters from {note_ref}:\n{json.dumps(note_params, indent=2)}"
+        )
+        parameters.update(note_params)
+    except ValueError as e:
+        raise Exception(f"Failed to parse {note_ref} as JSON: {e}") from e
+
+    return True
 
 
 def set_try_config(parameters, task_config_file):
