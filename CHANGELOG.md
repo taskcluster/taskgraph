@@ -1,5 +1,12 @@
 # Change Log
 
+## [Unreleased]
+
+### Added
+
+- run-task: authenticate git clones and fetches of github.com repositories
+  with the `github-repo-token` from `RUN_TASK_SECRETS`, or `GITHUB_TOKEN`
+
 ## [25.1.1] - 2026-12-11
 
 ### Fixed
