@@ -2,10 +2,17 @@
 
 ## [Unreleased]
 
+## [25.2.0] - 2026-12-22
+
 ### Added
 
 - run-task: authenticate git clones and fetches of github.com repositories
   with the `github-repo-token` from `RUN_TASK_SECRETS`
+- from_deps: allow tasks with and without `from-deps` in the same kind (#1141)
+
+### Fixed
+
+- run-task: check out tags on a detached HEAD
 
 ## [25.1.1] - 2026-12-11
 
