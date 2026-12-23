@@ -313,8 +313,10 @@ def write_artifact(filename, data, *, artifact_dir: Path | None = None):
     elif filename.endswith(".gz"):
         import gzip  # noqa: PLC0415
 
-        with gzip.open(path, "wb") as f:
-            f.write(json.dumps(data))  # type: ignore
+        with gzip.open(path, "wt", encoding="utf-8") as f:
+            json.dump(data, f)
+    elif isinstance(data, str):
+        path.write_text(data, encoding="utf-8")
     else:
         raise TypeError(f"Don't know how to write to {filename}")
 

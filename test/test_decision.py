@@ -51,7 +51,13 @@ class TestDecision(unittest.TestCase):
             decision.ARTIFACTS_DIR = Path("artifacts")
 
 
-@pytest.mark.parametrize("extension", (".json", ".yml"))
+def test_write_artifact_text(tmp_path):
+    data = "Build → Test"
+    decision.write_artifact("artifact.txt", data, artifact_dir=tmp_path)
+    assert (tmp_path / "artifact.txt").read_bytes() == data.encode("utf-8")
+
+
+@pytest.mark.parametrize("extension", (".json", ".yml", ".json.gz"))
 @pytest.mark.parametrize("artifact_dir", (None, Path("custom/uploads")))
 def test_artifact_round_trip(tmp_path, monkeypatch, extension, artifact_dir):
     monkeypatch.chdir(tmp_path)
