@@ -316,8 +316,7 @@ def write_artifact(filename, data, *, artifact_dir: Path | None = None):
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(data, f)
     elif isinstance(data, str):
-        with open(path, "w") as f:
-            f.write(data)
+        path.write_text(data, encoding="utf-8")
     else:
         raise TypeError(f"Don't know how to write to {filename}")
 
