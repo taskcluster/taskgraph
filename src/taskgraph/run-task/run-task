@@ -1058,15 +1058,18 @@ def _github_auth_env(repo_url):
     token = GITHUB_TOKENS.get((owner.lower(), repo.lower()))
     if not token:
         return {}
-    # git takes the header from its environment, so the token stays out of the
-    # process list, the log and the cached checkout's .git/config. binding the
-    # header to github.com keeps the token from being sent to any other host.
-    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    # the header travels in GIT_CONFIG_PARAMETERS, the variable `git -c` uses to
+    # hand config to its subprocesses, so the token stays out of the process
+    # list, the log and the cached checkout's .git/config. git has read this
+    # quoted key=value form since 1.7.3; GIT_CONFIG_COUNT is the documented
+    # route but needs git 2.31, and some CI images are older. neither the key
+    # nor the base64 value can contain a quote, so none needs escaping.
     credential = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    header = f"http.https://github.com/.extraheader=Authorization: Basic {credential}"
+    parameters = [os.environ.get("GIT_CONFIG_PARAMETERS"), f"'{header}'"]
     return {
-        "GIT_CONFIG_COUNT": str(count + 1),
-        f"GIT_CONFIG_KEY_{count}": "http.https://github.com/.extraheader",
-        f"GIT_CONFIG_VALUE_{count}": f"Authorization: Basic {credential}",
+        "GIT_CONFIG_PARAMETERS": " ".join(p for p in parameters if p),
+        "GIT_TERMINAL_PROMPT": "0",
     }
 
 

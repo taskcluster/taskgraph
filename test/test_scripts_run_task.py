@@ -1520,7 +1520,7 @@ def test_default_branch(run_task_mod, mocker, github_tokens, output, expected):
         universal_newlines=True,
         timeout=60,
     )
-    assert git_config_env(check.call_args.kwargs["env"]) == {}
+    assert github_auth_env(check.call_args.kwargs["env"]) == {}
     check.side_effect = subprocess.TimeoutExpired("git", 60)
     assert run_task_mod._default_branch("https://github.com/owner/repo") is None
 
@@ -1619,18 +1619,17 @@ def test_vcs_checkout_derived_base_fetched(
 
 GITHUB_REPO_URL = "https://github.com/owner/repo"
 GITHUB_FORK_URL = "https://github.com/fork/repo"
-GITHUB_AUTH_KEY = "http.https://github.com/.extraheader"
 
 
-def github_auth_value(token):
+def github_auth_env(env):
+    """The credential entries run-task adds to a git environment."""
+    return {k: v for k, v in env.items() if k == "GIT_CONFIG_PARAMETERS"}
+
+
+def github_header(token):
+    """The GIT_CONFIG_PARAMETERS entry run-task builds for ``token``."""
     credential = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return f"Authorization: Basic {credential}"
-
-
-def git_config_env(env):
-    """The config entries git reads from an environment."""
-    prefixes = ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
-    return {k: v for k, v in env.items() if k.startswith(prefixes)}
+    return f"'http.https://github.com/.extraheader=Authorization: Basic {credential}'"
 
 
 @pytest.mark.parametrize(
@@ -1652,48 +1651,63 @@ def git_config_env(env):
 def test_github_auth_env(
     run_task_mod, monkeypatch, github_tokens, url, minted, env, expected
 ):
-    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
     if minted:
         github_tokens[("owner", "repo")] = minted
     if env:
         monkeypatch.setenv("GITHUB_TOKEN", env)
-    assert run_task_mod._github_auth_env(url) == (
-        {
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": GITHUB_AUTH_KEY,
-            "GIT_CONFIG_VALUE_0": github_auth_value(expected),
+    auth_env = run_task_mod._github_auth_env(url)
+    if expected:
+        assert auth_env == {
+            "GIT_CONFIG_PARAMETERS": github_header(expected),
+            "GIT_TERMINAL_PROMPT": "0",
         }
-        if expected
-        else {}
-    )
+        assert expected not in auth_env["GIT_CONFIG_PARAMETERS"]
+    else:
+        assert auth_env == {}
 
 
-def test_github_auth_env_keeps_existing_config(
+def test_github_auth_env_keeps_existing_parameters(
     run_task_mod, monkeypatch, github_tokens
 ):
     github_tokens[("owner", "repo")] = "minted"
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "pytest")
-    assert run_task_mod._github_auth_env(GITHUB_REPO_URL) == {
-        "GIT_CONFIG_COUNT": "2",
-        "GIT_CONFIG_KEY_1": GITHUB_AUTH_KEY,
-        "GIT_CONFIG_VALUE_1": github_auth_value("minted"),
-    }
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'core.foo=bar'")
+    auth_env = run_task_mod._github_auth_env(GITHUB_REPO_URL)
+    assert auth_env["GIT_CONFIG_PARAMETERS"] == (
+        "'core.foo=bar' " + github_header("minted")
+    )
+
+
+def test_github_auth_env_read_by_git(
+    run_task_mod, monkeypatch, github_tokens, tmp_path
+):
+    """The installed git parses the parameter, in the quoted key=value form
+    every git since 1.7.3 reads, next to a parameter it set itself."""
+    github_tokens[("owner", "repo")] = "minted"
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
+    env = {**os.environ, **run_task_mod._github_auth_env(GITHUB_REPO_URL)}
+    config = subprocess.check_output(
+        ["git", "-c", "core.foo=bar", "config", "--list"], env=env, cwd=tmp_path
+    ).decode()
+    credential = base64.b64encode(b"x-access-token:minted").decode()
+    assert (
+        f"http.https://github.com/.extraheader=Authorization: Basic {credential}\n"
+        in config
+    )
+    assert "core.foo=bar\n" in config
 
 
 def test_default_branch_authenticated(run_task_mod, mocker, monkeypatch, github_tokens):
-    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
     github_tokens[("owner", "repo")] = "minted"
     check = mocker.patch(
         "subprocess.check_output", return_value="ref: refs/heads/main\tHEAD\n"
     )
     assert run_task_mod._default_branch(GITHUB_REPO_URL) == "main"
-    assert git_config_env(check.call_args.kwargs["env"]) == {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": GITHUB_AUTH_KEY,
-        "GIT_CONFIG_VALUE_0": github_auth_value("minted"),
+    assert github_auth_env(check.call_args.kwargs["env"]) == {
+        "GIT_CONFIG_PARAMETERS": github_header("minted")
     }
     assert "minted" not in check.call_args.args[0]
 
@@ -1754,7 +1768,14 @@ def remote_git_calls(calls):
     ],
 )
 def test_git_checkout_github_token(
-    github_checkout, github_tokens, monkeypatch, capsys, minted, env, expected
+    run_task_mod,
+    github_checkout,
+    github_tokens,
+    monkeypatch,
+    capsys,
+    minted,
+    env,
+    expected,
 ):
     if minted:
         github_tokens[("owner", "repo")] = minted
@@ -1762,30 +1783,14 @@ def test_git_checkout_github_token(
         monkeypatch.setenv("GITHUB_TOKEN", env)
     calls = github_checkout()
     for _, git_env in remote_git_calls(calls):
-        assert git_config_env(git_env) == {
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": GITHUB_AUTH_KEY,
-            "GIT_CONFIG_VALUE_0": github_auth_value(expected),
+        assert github_auth_env(git_env) == {
+            "GIT_CONFIG_PARAMETERS": github_header(expected)
         }
+        assert git_env["GIT_TERMINAL_PROMPT"] == "0"
     assert not any(expected in arg for args, _ in calls for arg in args)
     out = capsys.readouterr().out
     assert "authenticating github.com requests" in out
     assert expected not in out
-
-
-def test_git_checkout_github_token_keeps_git_config_env(
-    github_checkout, github_tokens, monkeypatch
-):
-    github_tokens[("owner", "repo")] = "minted"
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "pytest")
-    for _, git_env in remote_git_calls(github_checkout()):
-        assert git_config_env(git_env) == {
-            "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_1": GITHUB_AUTH_KEY,
-            "GIT_CONFIG_VALUE_1": github_auth_value("minted"),
-        }
 
 
 def test_git_checkout_github_without_token(
@@ -1794,7 +1799,7 @@ def test_git_checkout_github_without_token(
     # GITHUB_TOKEN set by the task is not a substitute for a minted token.
     monkeypatch.setenv("GITHUB_TOKEN", "from-env")
     calls = github_checkout()
-    assert all(git_config_env(git_env) == {} for _, git_env in calls)
+    assert all(github_auth_env(git_env) == {} for _, git_env in calls)
     assert "authenticating" not in capsys.readouterr().out
 
 
@@ -1806,7 +1811,7 @@ def test_git_checkout_token_only_for_github_https(
     monkeypatch.setenv("GITHUB_TOKEN", "from-env")
     url = url or mock_git_repo["path"]
     calls = github_checkout(head_repo=url, base_repo=url)
-    assert all(git_config_env(git_env) == {} for _, git_env in calls)
+    assert all(github_auth_env(git_env) == {} for _, git_env in calls)
     assert "authenticating" not in capsys.readouterr().out
 
 
@@ -1830,7 +1835,9 @@ def test_git_checkout_github_token_fork(
     )
     assert any(GITHUB_FORK_URL in args for args, _ in remote)
     for _, git_env in remote:
-        assert git_env["GIT_CONFIG_VALUE_0"] == github_auth_value(expected)
+        assert github_auth_env(git_env) == {
+            "GIT_CONFIG_PARAMETERS": github_header(expected)
+        }
 
 
 @pytest.mark.parametrize(
