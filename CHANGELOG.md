@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- run-task: pass the GitHub token to git through `GIT_CONFIG_PARAMETERS`, so
+  git older than 2.31 can clone private repositories too
+
 ## [25.2.0] - 2026-12-22
 
 ### Added
