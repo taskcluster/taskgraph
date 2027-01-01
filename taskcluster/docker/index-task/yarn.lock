@@ -106,9 +106,9 @@ get-stream@^9.0.1:
     is-stream "^4.0.1"
 
 got@^16.0.0:
-  version "16.3.1"
-  resolved "https://registry.yarnpkg.com/got/-/got-16.3.1.tgz#3e3a8173415167641343472f922082fb05dcab40"
-  integrity sha512-H3SyD3m+Fi6JFZumyYcoFsHBwQe0XJCjehROEK58rG9RYsKDjdAafvCuLJUCN8UkmeRSlGbm+ggO5s6pcMs75Q==
+  version "16.3.2"
+  resolved "https://registry.yarnpkg.com/got/-/got-16.3.2.tgz#5b4feccdfe127d59a84b5100b40eed1d5e797dfb"
+  integrity sha512-EdhBdIVjgAKgNuzwlztWXtyPyqaRfN8SUioBJiODIZfBLzJRhFXEvP35Jl9Zk6R3iUxq9N+Y6mWEpRW0Jpd8RA==
   dependencies:
     "@sindresorhus/is" "^8.1.0"
     byte-counter "^0.1.0"
